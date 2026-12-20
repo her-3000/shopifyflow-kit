@@ -1,0 +1,47 @@
+{
+  "store_name": "My Shopify Store",
+  "workflow_prefix": "(TEST) ",
+  "primary_3pl_location": "Main Warehouse",
+  "allowed_digital_locations": [
+    "Digital Redo"
+  ],
+  "excluded_exchange_tags": [
+    "x-redo"
+  ],
+  "domestic_country_code": "AU",
+  "remote_territory_codes": [
+    "HI",
+    "AK",
+    "PR",
+    "GU",
+    "VI",
+    "AS",
+    "MP"
+  ],
+  "timezone": "Australia/Melbourne",
+  "thresholds": {
+    "high_value_order": 500,
+    "large_refund": 200,
+    "heavy_discount_amount": 100,
+    "low_stock_max": 5,
+    "unfulfilled_sla_hours": 48
+  },
+  "webhooks": {
+    "orders": {
+      "url": "https://your-webhook-endpoint.example/orders",
+      "bearer_token": "REPLACE_WITH_WEBHOOK_SECRET"
+    },
+    "inventory_and_products": {
+      "url": "https://your-webhook-endpoint.example/inventory-and-products",
+      "bearer_token": "REPLACE_WITH_WEBHOOK_SECRET"
+    },
+    "fulfillment_and_delivery": {
+      "url": "https://your-webhook-endpoint.example/fulfillment-and-delivery",
+      "bearer_token": "REPLACE_WITH_WEBHOOK_SECRET"
+    },
+    "holds": {
+      "url": "https://your-webhook-endpoint.example/holds",
+      "bearer_token": "REPLACE_WITH_WEBHOOK_SECRET"
+    }
+  }
+}

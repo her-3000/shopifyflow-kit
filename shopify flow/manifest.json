@@ -1,0 +1,797 @@
+{
+  "kit_name": "Again Tmrw — Bot #1 Shopify Flow Multi-Store Starter Kit",
+  "kit_version": "3.0.0",
+  "created_at": "2026-12-20",
+  "total_workflows": 38,
+  "naming_convention": "(TEST) <Area> - <Exact Issue>",
+  "security_note": "All Authorization Bearer tokens in this kit have been replaced with 'Bearer REPLACE_WITH_WEBHOOK_SECRET'. Never commit or store real tokens in this kit.",
+  "ai_setup_step_0_discover_locations": {
+    "mandatory_first_step": true,
+    "summary": "Before customizing or importing any location-aware workflow on a new Shopify store, discover and classify the store's real Shopify Locations.",
+    "how_to_discover": [
+      "1. Run Shopify Admin GraphQL query: { locations(first: 20) { edges { node { id name isActive fulfillsOnlineOrders } } } }",
+      "2. Or ask the store owner to list their active Shopify Locations and classify each one into: (a) Primary 3PL / Warehouse location(s), (b) Secondary / Allowed fulfillment locations (e.g. Digital Redo / virtual coverage), (c) Base / Retail / Returns locations (e.g. Shop Location, Punt Road Returns).",
+      "3. Auto-populate the exact location names into all location-aware workflows listed below before importing."
+    ],
+    "location_aware_workflows": [
+      "test-order-wrong-fulfillment-location.flow",
+      "test-order-split-multi-location.flow",
+      "test-stock-3pl-location-adjusted-up.flow",
+      "test-stock-3pl-location-adjusted-down.flow"
+    ]
+  },
+  "flow_file_format": {
+    "structure": "<64-char-hex-sha256>:<compact-json>",
+    "customization_steps": [
+      "1. Run AI Setup Step 0 to discover the target store's real Shopify locations.",
+      "2. Split each .flow file on the first ':' into [checksum, json_str] and parse json_str.",
+      "3. Update workflow_name, condition literal values, Get order data query strings, recurrence timezone/time, location names, webhook URLs, and Authorization header.",
+      "4. Re-serialize compact JSON with separators=(',', ':') and prefix with sha256(json_bytes).hexdigest() + ':'.",
+      "5. In Shopify Admin -> Apps -> Flow -> Import, upload the customized .flow file. Every import lands as Inactive (Draft) for safe review before turning on."
+    ]
+  },
+  "default_store_profile": {
+    "store": "Again Tmrw (againtmrw.com)",
+    "timezone": "Australia/Melbourne",
+    "currency": "AUD",
+    "home_country_code": "AU",
+    "locations": {
+      "primary_3pl": [
+        "Future Warehouse China"
+      ],
+      "allowed_digital_or_secondary": [
+        "Digital Redo"
+      ],
+      "base_retail_or_returns": [
+        "Shop Location",
+        "Punt Road Returns"
+      ]
+    },
+    "excluded_order_tags": [
+      "x-redo"
+    ],
+    "webhooks": {
+      "orders_returns_disputes": "https://api2.cursor.sh/automations/webhook/b6888e33-408b-5435-a3d0-e8c69e64132c",
+      "products_and_stock": "https://api2.cursor.sh/automations/webhook/6aba5767-ac48-5949-b84a-21ec7244ea57",
+      "delivery_and_3pl": "https://api2.cursor.sh/automations/webhook/f87a26cc-1b5b-577e-89ca-dffa8974c969",
+      "holds": "https://api2.cursor.sh/automations/webhook/020ef7a5-57b0-5f9f-aa21-bb48661deebf"
+    }
+  },
+  "workflows": [
+    {
+      "filename": "test-order-bad-shipping-address.flow",
+      "workflow_name": "(TEST) Order - Bad Shipping Address",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when a paid order has shipping address validation result WARNING or ERROR.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "validation_results",
+          "default": [
+            "WARNING",
+            "ERROR"
+          ],
+          "where": "condition -> order.shippingAddress.validationResultSummary"
+        }
+      ],
+      "path": "flows/test-order-bad-shipping-address.flow"
+    },
+    {
+      "filename": "test-order-missing-phone-number.flow",
+      "workflow_name": "(TEST) Order - Missing Phone Number",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when a paid order has an empty or missing shipping phone number.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [],
+      "path": "flows/test-order-missing-phone-number.flow"
+    },
+    {
+      "filename": "test-order-high-fraud-risk.flow",
+      "workflow_name": "(TEST) Order - High Fraud Risk",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when Shopify fraud risk recommendation is CANCEL or INVESTIGATE.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "risk_recommendations",
+          "default": [
+            "CANCEL",
+            "INVESTIGATE"
+          ],
+          "where": "condition -> order.risk.recommendation"
+        }
+      ],
+      "path": "flows/test-order-high-fraud-risk.flow"
+    },
+    {
+      "filename": "test-order-wrong-fulfillment-location.flow",
+      "workflow_name": "(TEST) Order - Wrong Fulfillment Location",
+      "area": "Order",
+      "location_aware": true,
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when any fulfillment order on a paid order is routed away from the primary 3PL location (ignoring allowed digital coverage and excluded exchange tags).",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "primary_3pl_location",
+          "default": "Future Warehouse China",
+          "where": "condition -> fulfillmentOrders_item.assignedLocation.name (!=)"
+        },
+        {
+          "key": "allowed_secondary_location",
+          "default": "Digital Redo",
+          "where": "condition -> fulfillmentOrders_item.assignedLocation.name (!=)"
+        },
+        {
+          "key": "exclude_tags",
+          "default": [
+            "x-redo"
+          ],
+          "where": "condition -> order.tags (NONE ==)"
+        }
+      ],
+      "path": "flows/test-order-wrong-fulfillment-location.flow"
+    },
+    {
+      "filename": "test-order-high-value-500-plus.flow",
+      "workflow_name": "(TEST) Order - High Value ($500+)",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when a paid order total meets or exceeds the high-value threshold.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "high_value_order_amount",
+          "default": 500,
+          "unit": "store_currency",
+          "where": "condition -> order.currentTotalPriceSet.shopMoney.amount (>=)"
+        }
+      ],
+      "path": "flows/test-order-high-value-500-plus.flow"
+    },
+    {
+      "filename": "test-order-duplicate-customer-order.flow",
+      "workflow_name": "(TEST) Order - Duplicate Customer Order",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Queries recent orders by the same customer email within the lookback window and fires if another order ID exists.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "duplicate_window_hours",
+          "default": 24,
+          "unit": "hours",
+          "where": "shopify::flow::fetch::orders -> query ('24 hours')"
+        }
+      ],
+      "path": "flows/test-order-duplicate-customer-order.flow"
+    },
+    {
+      "filename": "test-order-unfulfilled-past-48h.flow",
+      "workflow_name": "(TEST) Order - Unfulfilled Past 48h",
+      "area": "Order",
+      "trigger": {
+        "label": "Scheduled time",
+        "task_id": "shopify::flow::scheduled_time"
+      },
+      "purpose": "Runs daily on schedule, fetches open paid unfulfilled orders older than the fulfillment SLA, and posts the list if any exist.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "fulfillment_sla_hours",
+          "default": 48,
+          "unit": "hours",
+          "where": "shopify::flow::fetch::orders -> query ('48 hours')"
+        },
+        {
+          "key": "schedule_rrule",
+          "default": "DTSTART;TZID=Australia/Melbourne:20261221T090000\\nRRULE:FREQ=DAILY;INTERVAL=1;WKST=MO",
+          "where": "scheduled_time -> recurrence"
+        }
+      ],
+      "path": "flows/test-order-unfulfilled-past-48h.flow"
+    },
+    {
+      "filename": "test-order-large-refund-or-cancel.flow",
+      "workflow_name": "(TEST) Order - Large Refund or Cancel",
+      "area": "Order",
+      "trigger": {
+        "label": "Refund created",
+        "task_id": "shopify::admin::refund_created"
+      },
+      "purpose": "Fires when a refund meets or exceeds the large-refund threshold.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "large_refund_amount",
+          "default": 200,
+          "unit": "store_currency",
+          "where": "condition -> refund.totalRefundedSet.shopMoney.amount (>=)"
+        }
+      ],
+      "path": "flows/test-order-large-refund-or-cancel.flow"
+    },
+    {
+      "filename": "test-order-has-customer-note.flow",
+      "workflow_name": "(TEST) Order - Has Customer Note",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when a paid order includes a non-empty checkout customer note (which 3PLs do not read).",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [],
+      "path": "flows/test-order-has-customer-note.flow"
+    },
+    {
+      "filename": "test-order-po-box-or-parcel-locker.flow",
+      "workflow_name": "(TEST) Order - PO Box or Parcel Locker",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when shipping address1 or address2 contains PO Box, P.O. Box, Parcel Locker, Locked Bag, or GPO Box.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "address_keywords",
+          "default": [
+            "PO Box",
+            "P.O. Box",
+            "Parcel Locker",
+            "Locked Bag",
+            "GPO Box"
+          ],
+          "where": "condition -> OR chain of include? on address1/address2"
+        }
+      ],
+      "path": "flows/test-order-po-box-or-parcel-locker.flow"
+    },
+    {
+      "filename": "test-order-heavy-discount-40-pct-plus.flow",
+      "workflow_name": "(TEST) Order - Heavy Discount (40%+)",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Catches leaked promo codes or accidental discount stacking. Uses schema-valid total discount amount threshold in Flow and sends subtotal/total/discounts/discount_codes so the receiving bot can also compute exact % off.",
+      "webhook_channel": "orders_returns_disputes",
+      "technical_note": "Shopify Flow cannot directly compare PricingPercentageValue inside the DiscountApplication.value GraphQL union in a native condition, so Flow filters on order.currentTotalDiscountsSet.shopMoney.amount >= 100 and passes full amounts + codes in the JSON payload.",
+      "customizable_fields": [
+        {
+          "key": "heavy_discount_amount",
+          "default": 100,
+          "unit": "store_currency",
+          "where": "condition -> order.currentTotalDiscountsSet.shopMoney.amount (>=)"
+        }
+      ],
+      "path": "flows/test-order-heavy-discount-40-pct-plus.flow"
+    },
+    {
+      "filename": "test-order-cancelled.flow",
+      "workflow_name": "(TEST) Order - Cancelled",
+      "area": "Order",
+      "trigger": {
+        "label": "Order cancelled",
+        "task_id": "shopify::admin::order_cancelled"
+      },
+      "purpose": "Fires on every order cancellation (separate from large refunds, catching pure cancellations without large refunds).",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [],
+      "path": "flows/test-order-cancelled.flow"
+    },
+    {
+      "filename": "test-order-international-non-au.flow",
+      "workflow_name": "(TEST) Order - International (Non-AU)",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when a paid order ships outside the store's domestic country code.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "domestic_country_code",
+          "default": "AU",
+          "where": "condition -> order.shippingAddress.countryCodeV2 (!=)"
+        }
+      ],
+      "path": "flows/test-order-international-non-au.flow"
+    },
+    {
+      "filename": "test-delivery-carrier-delayed.flow",
+      "workflow_name": "(TEST) Delivery - Carrier Delayed",
+      "area": "Delivery",
+      "trigger": {
+        "label": "Fulfillment event created",
+        "task_id": "shopify::admin::fulfillment_event_created"
+      },
+      "purpose": "Fires when a carrier posts a DELAYED fulfillment event.",
+      "webhook_channel": "delivery_and_3pl",
+      "customizable_fields": [
+        {
+          "key": "event_status",
+          "default": "DELAYED",
+          "where": "condition -> fulfillmentEvent.status (==)"
+        }
+      ],
+      "path": "flows/test-delivery-carrier-delayed.flow"
+    },
+    {
+      "filename": "test-fulfillment-3pl-request-rejected.flow",
+      "workflow_name": "(TEST) Fulfillment - 3PL Request Rejected",
+      "area": "Fulfillment",
+      "trigger": {
+        "label": "Fulfillment order fulfillment request rejected",
+        "task_id": "shopify::admin::fulfillment_order_fulfillment_request_rejected"
+      },
+      "purpose": "Fires immediately when a 3PL / fulfillment service rejects a fulfillment request.",
+      "webhook_channel": "delivery_and_3pl",
+      "customizable_fields": [],
+      "path": "flows/test-fulfillment-3pl-request-rejected.flow"
+    },
+    {
+      "filename": "test-product-active-missing-details.flow",
+      "workflow_name": "(TEST) Product - Active Missing Details",
+      "area": "Product",
+      "trigger": {
+        "label": "Product status updated",
+        "task_id": "shopify::admin::product_status_updated"
+      },
+      "purpose": "Fires when a product becomes ACTIVE while missing a featured image or having any variant missing SKU, missing barcode, or priced <= 0.",
+      "webhook_channel": "products_and_stock",
+      "customizable_fields": [
+        {
+          "key": "min_valid_price",
+          "default": 0,
+          "unit": "store_currency",
+          "where": "condition -> variants_item.price (<=)"
+        }
+      ],
+      "path": "flows/test-product-active-missing-details.flow"
+    },
+    {
+      "filename": "test-product-price-set-to-zero.flow",
+      "workflow_name": "(TEST) Product - Price Set to Zero",
+      "area": "Product",
+      "trigger": {
+        "label": "Product status updated",
+        "task_id": "shopify::admin::product_status_updated"
+      },
+      "purpose": "Fires when an ACTIVE product has any variant priced at <= 0 (catches $0 pricing typos).",
+      "webhook_channel": "products_and_stock",
+      "technical_note": "Uses Product status updated for zero-config portable import; in Shopify Flow's editor you can optionally swap the trigger to Product updated monitoring 'Variant price' to also catch edits on already-active products.",
+      "customizable_fields": [
+        {
+          "key": "min_valid_price",
+          "default": 0,
+          "unit": "store_currency",
+          "where": "condition -> variants_item.price (<=)"
+        }
+      ],
+      "path": "flows/test-product-price-set-to-zero.flow"
+    },
+    {
+      "filename": "test-stock-hit-zero-sold-out.flow",
+      "workflow_name": "(TEST) Stock - Hit Zero (Sold Out)",
+      "area": "Stock",
+      "trigger": {
+        "label": "Product variant inventory quantity changed",
+        "task_id": "shopify::admin::inventory_quantity_changed"
+      },
+      "purpose": "Fires when a variant transitions from > 0 inventory to exactly 0 (normal sold-out / reorder signal, distinct from negative oversell).",
+      "webhook_channel": "products_and_stock",
+      "customizable_fields": [],
+      "path": "flows/test-stock-hit-zero-sold-out.flow"
+    },
+    {
+      "filename": "test-stock-oversold-negative.flow",
+      "workflow_name": "(TEST) Stock - Oversold (Negative)",
+      "area": "Stock",
+      "trigger": {
+        "label": "Product variant inventory quantity changed",
+        "task_id": "shopify::admin::inventory_quantity_changed"
+      },
+      "purpose": "Fires when a variant's inventory drops below 0 (-1 or lower = oversold emergency requiring immediate CS/3PL intervention).",
+      "webhook_channel": "products_and_stock",
+      "customizable_fields": [
+        {
+          "key": "oversold_threshold",
+          "default": 0,
+          "unit": "units",
+          "where": "condition -> productVariant.inventoryQuantity (<)"
+        }
+      ],
+      "path": "flows/test-stock-oversold-negative.flow"
+    },
+    {
+      "filename": "test-stock-low-stock-5-or-less.flow",
+      "workflow_name": "(TEST) Stock - Low Stock (5 or Less)",
+      "area": "Stock",
+      "trigger": {
+        "label": "Product variant inventory quantity changed",
+        "task_id": "shopify::admin::inventory_quantity_changed"
+      },
+      "purpose": "Fires when a variant's inventory drops into the low-stock band (1..5 units).",
+      "webhook_channel": "products_and_stock",
+      "customizable_fields": [
+        {
+          "key": "low_stock_threshold",
+          "default": 5,
+          "unit": "units",
+          "where": "condition -> productVariant.inventoryQuantity (<=)"
+        }
+      ],
+      "path": "flows/test-stock-low-stock-5-or-less.flow"
+    },
+    {
+      "filename": "test-stock-back-in-stock.flow",
+      "workflow_name": "(TEST) Stock - Back In Stock",
+      "area": "Stock",
+      "trigger": {
+        "label": "Product variant inventory quantity changed",
+        "task_id": "shopify::admin::inventory_quantity_changed"
+      },
+      "purpose": "Fires when a variant moves from <= 0 inventory back to > 0.",
+      "webhook_channel": "products_and_stock",
+      "customizable_fields": [],
+      "path": "flows/test-stock-back-in-stock.flow"
+    },
+    {
+      "filename": "test-stock-3pl-location-adjusted-up.flow",
+      "workflow_name": "(TEST) Stock - 3PL Location Adjusted Up",
+      "area": "Stock",
+      "location_aware": true,
+      "trigger": {
+        "label": "Product variant inventory quantity changed",
+        "task_id": "shopify::admin::inventory_quantity_changed"
+      },
+      "purpose": "Fires when inventory increases (inventoryQuantity > inventoryQuantityPrior) for a variant stocked at the primary 3PL warehouse location, sending delta and every location's current available quantities.",
+      "webhook_channel": "products_and_stock",
+      "technical_note": "Shopify Flow's native inventory trigger provides store-wide inventoryQuantity and inventoryQuantityPrior (not a per-location prior delta). This workflow scopes to variants stocked at the 3PL location and sends all per-location quantities in location_levels so the receiving bot can verify the exact 3PL warehouse balance vs base/retail locations.",
+      "customizable_fields": [
+        {
+          "key": "target_3pl_location",
+          "default": "Future Warehouse China",
+          "where": "condition -> inventoryLevels_item.location.name (==) AND payload target_3pl_location"
+        }
+      ],
+      "path": "flows/test-stock-3pl-location-adjusted-up.flow"
+    },
+    {
+      "filename": "test-stock-3pl-location-adjusted-down.flow",
+      "workflow_name": "(TEST) Stock - 3PL Location Adjusted Down",
+      "area": "Stock",
+      "location_aware": true,
+      "trigger": {
+        "label": "Product variant inventory quantity changed",
+        "task_id": "shopify::admin::inventory_quantity_changed"
+      },
+      "purpose": "Fires when inventory decreases (inventoryQuantity < inventoryQuantityPrior) for a variant stocked at the primary 3PL warehouse location, sending delta and every location's current available quantities.",
+      "webhook_channel": "products_and_stock",
+      "technical_note": "Same native Flow note as Adjusted Up: Flow provides store-wide prior vs current totals plus per-location current quantities in location_levels.",
+      "customizable_fields": [
+        {
+          "key": "target_3pl_location",
+          "default": "Future Warehouse China",
+          "where": "condition -> inventoryLevels_item.location.name (==) AND payload target_3pl_location"
+        }
+      ],
+      "path": "flows/test-stock-3pl-location-adjusted-down.flow"
+    },
+    {
+      "filename": "test-dispute-chargeback-opened.flow",
+      "workflow_name": "(TEST) Dispute - Chargeback Opened",
+      "area": "Dispute",
+      "trigger": {
+        "label": "Dispute created",
+        "task_id": "shopify::admin::dispute_created"
+      },
+      "purpose": "Fires immediately when a Shopify Payments chargeback or inquiry dispute is created.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [],
+      "path": "flows/test-dispute-chargeback-opened.flow"
+    },
+    {
+      "filename": "test-return-native-shopify-return-requested.flow",
+      "workflow_name": "(TEST) Return - Native Shopify Return Requested",
+      "area": "Return",
+      "trigger": {
+        "label": "Return requested",
+        "task_id": "shopify::admin::return_requested"
+      },
+      "purpose": "Fires when a customer submits a native Shopify self-serve return request (ideal for stores not using Redo).",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [],
+      "path": "flows/test-return-native-shopify-return-requested.flow"
+    },
+    {
+      "filename": "test-order-email-typo-at-checkout.flow",
+      "workflow_name": "(TEST) Order - Email Typo at Checkout",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Catches common checkout email domain typos (@gamil.com, @gmial.com, @hotmial.com, .con, etc.) before confirmation/tracking emails bounce.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "typo_patterns",
+          "default": [
+            "@gamil.com",
+            "@gmial.com",
+            "@gmal.com",
+            "@hotmial.com",
+            "@hotmal.com",
+            "@iclould.com",
+            "@icoud.com",
+            "@outlok.com",
+            "@yaho.com",
+            ".con",
+            ".cmo",
+            ".cpm"
+          ],
+          "where": "condition -> OR chain of include? on order.email"
+        }
+      ],
+      "path": "flows/test-order-email-typo-at-checkout.flow"
+    },
+    {
+      "filename": "test-order-missing-street-number.flow",
+      "workflow_name": "(TEST) Order - Missing Street Number",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when shipping address1 is non-empty but contains zero digits (0-9), catching street-name-only addresses before courier dispatch.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [],
+      "path": "flows/test-order-missing-street-number.flow"
+    },
+    {
+      "filename": "test-order-remote-territory-hi-ak-pr.flow",
+      "workflow_name": "(TEST) Order - Remote Territory (HI AK PR)",
+      "area": "Order",
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when an order ships to remote US states/territories (HI, AK, PR, GU, VI, AS, MP) where standard courier rates or transit SLAs differ.",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "remote_province_codes",
+          "default": [
+            "HI",
+            "AK",
+            "PR",
+            "GU",
+            "VI",
+            "AS",
+            "MP"
+          ],
+          "where": "condition -> OR chain of == on order.shippingAddress.provinceCode"
+        }
+      ],
+      "path": "flows/test-order-remote-territory-hi-ak-pr.flow"
+    },
+    {
+      "filename": "test-order-split-multi-location.flow",
+      "workflow_name": "(TEST) Order - Split Multi-Location",
+      "area": "Order",
+      "location_aware": true,
+      "trigger": {
+        "label": "Order paid",
+        "task_id": "shopify::admin::order_paid"
+      },
+      "purpose": "Fires when a single paid order is split across BOTH the primary 3PL warehouse and another non-Redo location (excluding x-redo tagged orders).",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "primary_3pl_location",
+          "default": "Future Warehouse China",
+          "where": "condition -> fulfillmentOrders_item.assignedLocation.name"
+        },
+        {
+          "key": "allowed_secondary_location",
+          "default": "Digital Redo",
+          "where": "condition -> fulfillmentOrders_item.assignedLocation.name (!=)"
+        },
+        {
+          "key": "exclude_tags",
+          "default": [
+            "x-redo"
+          ],
+          "where": "condition -> order.tags (NONE ==)"
+        }
+      ],
+      "path": "flows/test-order-split-multi-location.flow"
+    },
+    {
+      "filename": "test-order-edited-after-payment.flow",
+      "workflow_name": "(TEST) Order - Edited After Payment",
+      "area": "Order",
+      "trigger": {
+        "label": "Order transaction created",
+        "task_id": "shopify::admin::order_transaction_created"
+      },
+      "purpose": "Fires when a post-payment transaction is recorded on a PAID or PARTIALLY_PAID order (catches post-payment order edits/adjustments before 3PL dispatch).",
+      "webhook_channel": "orders_returns_disputes",
+      "technical_note": "Uses Order transaction created for zero-config portable import. In Shopify Flow's UI you can optionally swap the trigger to Order updated (requires picking 1-5 monitored fields such as lineItems.currentQuantity, shippingLines, note, email, or phone).",
+      "customizable_fields": [],
+      "path": "flows/test-order-edited-after-payment.flow"
+    },
+    {
+      "filename": "test-order-replacement-or-reship-collision.flow",
+      "workflow_name": "(TEST) Order - Replacement or Reship Collision",
+      "area": "Order",
+      "trigger": {
+        "label": "Order created",
+        "task_id": "shopify::admin::order_created"
+      },
+      "purpose": "Fires when a $0 or replacement/reship/exchange/x-redo order is created for a customer who already has another order in the last 30 days (catches duplicate reships).",
+      "webhook_channel": "orders_returns_disputes",
+      "customizable_fields": [
+        {
+          "key": "collision_window_days",
+          "default": 30,
+          "unit": "days",
+          "where": "shopify::flow::fetch::orders -> query ('30 days')"
+        },
+        {
+          "key": "replacement_tags",
+          "default": [
+            "replacement",
+            "reship",
+            "exchange",
+            "x-redo"
+          ],
+          "where": "condition -> order.tags ANY =="
+        }
+      ],
+      "path": "flows/test-order-replacement-or-reship-collision.flow"
+    },
+    {
+      "filename": "test-fulfillment-hold-placed.flow",
+      "workflow_name": "(TEST) Fulfillment - Hold Placed",
+      "area": "Fulfillment",
+      "trigger": {
+        "label": "Fulfillment order placed on hold",
+        "task_id": "shopify::admin::fulfillment_order_placed_on_hold"
+      },
+      "purpose": "Fires immediately when a fulfillment order is placed on hold, sending hold reasons and notes.",
+      "webhook_channel": "holds",
+      "customizable_fields": [],
+      "path": "flows/test-fulfillment-hold-placed.flow"
+    },
+    {
+      "filename": "test-fulfillment-partial-shipment.flow",
+      "workflow_name": "(TEST) Fulfillment - Partial Shipment",
+      "area": "Fulfillment",
+      "trigger": {
+        "label": "Fulfillment created",
+        "task_id": "shopify::admin::fulfillment_created"
+      },
+      "purpose": "Fires when a fulfillment is created and the order status is PARTIALLY_FULFILLED (catches split/partial dispatches early).",
+      "webhook_channel": "delivery_and_3pl",
+      "customizable_fields": [],
+      "path": "flows/test-fulfillment-partial-shipment.flow"
+    },
+    {
+      "filename": "test-fulfillment-missing-tracking-number.flow",
+      "workflow_name": "(TEST) Fulfillment - Missing Tracking Number",
+      "area": "Fulfillment",
+      "trigger": {
+        "label": "Fulfillment created",
+        "task_id": "shopify::admin::fulfillment_created"
+      },
+      "purpose": "Fires when a fulfillment is marked shipped with no trackingInfo entry containing a non-empty tracking number.",
+      "webhook_channel": "delivery_and_3pl",
+      "customizable_fields": [],
+      "path": "flows/test-fulfillment-missing-tracking-number.flow"
+    },
+    {
+      "filename": "test-delivery-attempted-or-failed.flow",
+      "workflow_name": "(TEST) Delivery - Attempted or Failed",
+      "area": "Delivery",
+      "trigger": {
+        "label": "Fulfillment event created",
+        "task_id": "shopify::admin::fulfillment_event_created"
+      },
+      "purpose": "Single-purpose delivery exception hook for ATTEMPTED_DELIVERY or FAILURE carrier events.",
+      "webhook_channel": "delivery_and_3pl",
+      "customizable_fields": [
+        {
+          "key": "event_statuses",
+          "default": [
+            "ATTEMPTED_DELIVERY",
+            "FAILURE"
+          ],
+          "where": "condition -> fulfillmentEvent.status"
+        }
+      ],
+      "path": "flows/test-delivery-attempted-or-failed.flow"
+    },
+    {
+      "filename": "test-delivery-ready-for-pickup.flow",
+      "workflow_name": "(TEST) Delivery - Ready For Pickup",
+      "area": "Delivery",
+      "trigger": {
+        "label": "Fulfillment event created",
+        "task_id": "shopify::admin::fulfillment_event_created"
+      },
+      "purpose": "Single-purpose delivery hook for READY_FOR_PICKUP events so ops can nudge customers before parcels return to sender.",
+      "webhook_channel": "delivery_and_3pl",
+      "customizable_fields": [],
+      "path": "flows/test-delivery-ready-for-pickup.flow"
+    },
+    {
+      "filename": "test-product-oversell-setting-left-on.flow",
+      "workflow_name": "(TEST) Product - Oversell Setting Left On",
+      "area": "Product",
+      "trigger": {
+        "label": "Product status updated",
+        "task_id": "shopify::admin::product_status_updated"
+      },
+      "purpose": "Fires when an ACTIVE product (not tagged preorder or x-redo) has any variant set to CONTINUE selling when out of stock or with inventory tracking turned off.",
+      "webhook_channel": "products_and_stock",
+      "customizable_fields": [
+        {
+          "key": "allowed_oversell_tags",
+          "default": [
+            "preorder",
+            "x-redo"
+          ],
+          "where": "condition -> product.tags NONE =="
+        }
+      ],
+      "path": "flows/test-product-oversell-setting-left-on.flow"
+    },
+    {
+      "filename": "test-product-drafted-or-archived-check-ads.flow",
+      "workflow_name": "(TEST) Product - Drafted or Archived (Check Ads)",
+      "area": "Product",
+      "trigger": {
+        "label": "Product status updated",
+        "task_id": "shopify::admin::product_status_updated"
+      },
+      "purpose": "Fires when a product is moved to DRAFT or ARCHIVED so marketing/ops can pause active Meta/Google ads or links pointing to a 404 product URL.",
+      "webhook_channel": "products_and_stock",
+      "customizable_fields": [],
+      "path": "flows/test-product-drafted-or-archived-check-ads.flow"
+    }
+  ],
+  "package_layout": {
+    "readme": "README.md",
+    "engineering_playbook": "HOW-TO-BUILD-FLOWS.md",
+    "manifest": "manifest.json",
+    "flows_dir": "flows/"
+  }
+}

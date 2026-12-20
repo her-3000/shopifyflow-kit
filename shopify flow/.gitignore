@@ -1,0 +1,5 @@
+# Never commit real store configs or customized .flow files containing real Bearer tokens!
+store-config.json
+ready-to-import/
+*.local.json
+.DS_Store

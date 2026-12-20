@@ -3,13 +3,15 @@
 customize_kit.py — Zero-dependency Shopify Flow starter kit customizer.
 
 Reads sanitized .flow templates from flows/ (or current folder), applies your
-store-config.json (locations, country, timezone, thresholds, webhook URLs &
-Bearer tokens), recomputes valid <sha256>:<json> checksums, and writes
-ready-to-import .flow files.
+store-config.json (store handle, locations, country, timezone, thresholds,
+webhook URLs & Bearer tokens), recomputes valid <sha256>:<json> checksums,
+runs a pre-flight safety audit, and writes ready-to-import .flow files plus
+install-checklist.json for browser verification.
 
 Usage:
   python3 customize_kit.py --config store-config.json --out ready-to-import
   python3 customize_kit.py --config store-config.json --out ready-to-import --only-top-10
+  python3 customize_kit.py --config store-config.json --out ready-to-import --strict
 """
 
 import argparse
@@ -44,6 +46,19 @@ CHANNEL_TO_BUCKET = {
 PLACEHOLDER_STORE_NAMES = {"", "My Shopify Store"}
 PLACEHOLDER_HANDLES = {"", "my-store-handle"}
 PLACEHOLDER_FLOW_URLS = {"", "https://admin.shopify.com/store/my-store-handle/apps/flow"}
+PLACEHOLDER_URL_MARKERS = (
+    "your-webhook-endpoint.example",
+    "your-webhook-url.example",
+    "REPLACE_WITH_WEBHOOK_URL",
+)
+PLACEHOLDER_SECRET_MARKER = "REPLACE_WITH_WEBHOOK_SECRET"
+
+
+def is_placeholder_url(url):
+    u = str(url or "").strip()
+    if not u:
+        return True
+    return any(marker in u for marker in PLACEHOLDER_URL_MARKERS)
 
 
 def resolve_store_context(cfg):
@@ -186,9 +201,12 @@ def customize_doc(filename, doc, cfg, webhook_channel):
     bucket_name = CHANNEL_TO_BUCKET.get(webhook_channel, "orders")
     webhooks = cfg.get("webhooks", {})
     wh = webhooks.get(bucket_name) or webhooks.get("orders") or {}
-    wh_url = wh.get("url")
-    wh_tok = wh.get("bearer_token", "REPLACE_WITH_WEBHOOK_SECRET")
+    wh_url = str(wh.get("url") or "").strip()
+    wh_tok = str(wh.get("bearer_token") or PLACEHOLDER_SECRET_MARKER).strip()
     store_ctx = resolve_store_context(cfg)
+
+    effective_url = ""
+    has_placeholder_secret = False
 
     for step in root.get("steps", []):
         tid = step.get("task_id", "")
@@ -240,10 +258,14 @@ def customize_doc(filename, doc, cfg, webhook_channel):
         if tid == "shopify::flow::send_http":
             for f in fields:
                 cid = f.get("config_field_id")
-                if cid == "url" and wh_url:
-                    f["value"] = wh_url
+                if cid == "url":
+                    if wh_url:
+                        f["value"] = wh_url
+                    effective_url = f["value"]
                 elif cid == "headers":
-                    f["value"] = f["value"].replace("REPLACE_WITH_WEBHOOK_SECRET", wh_tok)
+                    f["value"] = f["value"].replace(PLACEHOLDER_SECRET_MARKER, wh_tok)
+                    if PLACEHOLDER_SECRET_MARKER in f["value"]:
+                        has_placeholder_secret = True
                 elif cid == "body":
                     if "Future Warehouse China" in f["value"]:
                         f["value"] = f["value"].replace("Future Warehouse China", primary_3pl)
@@ -258,7 +280,14 @@ def customize_doc(filename, doc, cfg, webhook_channel):
     elif filename == "test-order-international-non-au.flow" and country != "AU":
         root["workflow_name"] = root["workflow_name"].replace("Non-AU", f"Non-{country}")
 
-    return doc
+    meta = {
+        "filename": filename,
+        "workflow_name": root.get("workflow_name", ""),
+        "webhook_bucket": bucket_name,
+        "webhook_url_configured": not is_placeholder_url(effective_url),
+        "secret_configured": not has_placeholder_secret,
+    }
+    return doc, meta
 
 
 def main():
@@ -266,6 +295,11 @@ def main():
     ap.add_argument("--config", required=True, help="Path to store-config.json")
     ap.add_argument("--out", default="ready-to-import", help="Output directory for customized .flow files")
     ap.add_argument("--only-top-10", action="store_true", help="Generate only the Top 10 starter workflows")
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit non-zero if store_handle, webhook URLs, or Bearer tokens are still placeholders",
+    )
     args = ap.parse_args()
 
     kit_root = pathlib.Path(__file__).resolve().parent
@@ -295,11 +329,12 @@ def main():
         sys.exit(1)
 
     ok = 0
+    checklist_items = []
     for src in src_files:
         raw = src.read_text("utf-8")
         _, body = raw.split(":", 1)
         doc = json.loads(body)
-        doc = customize_doc(src.name, doc, cfg, channel_map.get(src.name, "orders"))
+        doc, meta = customize_doc(src.name, doc, cfg, channel_map.get(src.name, "orders"))
         out_json = json.dumps(doc, separators=(",", ":"))
         out_sig = hashlib.sha256(out_json.encode("utf-8")).hexdigest()
         dst = out_dir / src.name
@@ -307,10 +342,73 @@ def main():
 
         v_sig, v_body = dst.read_text("utf-8").split(":", 1)
         assert v_sig == hashlib.sha256(v_body.encode("utf-8")).hexdigest(), f"Checksum mismatch: {src.name}"
+        checklist_items.append(meta)
         ok += 1
+
+    store_ctx = resolve_store_context(cfg)
+    warnings = []
+    if not store_ctx.get("store_handle"):
+        warnings.append(
+            "store_handle is missing or placeholder — set it before importing so Chrome can verify the exact target store URL."
+        )
+    unconfigured_urls = [w["filename"] for w in checklist_items if not w["webhook_url_configured"]]
+    if unconfigured_urls:
+        warnings.append(
+            f"{len(unconfigured_urls)} workflow(s) still have a placeholder or blank webhook URL."
+        )
+    unconfigured_secrets = [w["filename"] for w in checklist_items if not w["secret_configured"]]
+    if unconfigured_secrets:
+        warnings.append(
+            f"{len(unconfigured_secrets)} workflow(s) still have '{PLACEHOLDER_SECRET_MARKER}' in Authorization header."
+        )
+    primary_3pl = str(cfg.get("primary_3pl_location") or "").strip()
+    store_name_lower = str(cfg.get("store_name") or "").lower()
+    if primary_3pl == "Future Warehouse China" and "again" not in store_name_lower:
+        warnings.append(
+            "primary_3pl_location is still 'Future Warehouse China' — confirm this is actually this store's 3PL location."
+        )
+
+    checklist = {
+        "mode": "top_10" if args.only_top_10 else "full",
+        "workflow_count": ok,
+        "target_store": {
+            "store_name": store_ctx.get("store") or str(cfg.get("store_name") or ""),
+            "store_handle": store_ctx.get("store_handle", ""),
+            "shopify_admin_url": store_ctx.get("shopify_admin_url", ""),
+            "shopify_flow_app_url": store_ctx.get("shopify_flow_app_url", ""),
+            "primary_3pl_location": primary_3pl,
+            "domestic_country_code": cfg.get("domestic_country_code", "AU"),
+            "timezone": cfg.get("timezone", "Australia/Melbourne"),
+        },
+        "browser_verification_note": (
+            "Use the Chrome computer-use extension (not Linux sandbox browser) and verify "
+            "Chrome's URL matches target_store.shopify_flow_app_url before importing."
+        ),
+        "warnings": warnings,
+        "workflows": checklist_items,
+    }
+    checklist_path = out_dir / "install-checklist.json"
+    checklist_path.write_text(json.dumps(checklist, indent=2) + "\n", encoding="utf-8")
 
     mode = "Top 10 starter" if args.only_top_10 else "Full"
     print(f"DONE ({mode} mode): generated & SHA-256 verified {ok} .flow files in {out_dir}")
+    print(f"Checklist written to: {checklist_path}")
+    print("")
+    print("=== TARGET STORE VERIFICATION (CHECK IN CHROME BEFORE IMPORTING) ===")
+    print(f"  Store Name:   {checklist['target_store']['store_name'] or '(not set)'}")
+    print(f"  Store Handle: {checklist['target_store']['store_handle'] or '(NOT SET — set before Chrome import!)'}")
+    print(f"  Flow URL:     {checklist['target_store']['shopify_flow_app_url'] or '(not set)'}")
+    print(f"  Primary 3PL:  {primary_3pl or '(not set)'}")
+    if warnings:
+        print("")
+        print("PRE-FLIGHT WARNINGS:")
+        for w in warnings:
+            print(f"  - {w}")
+        if args.strict:
+            print("ERROR: --strict enabled and pre-flight warnings remain.", file=sys.stderr)
+            sys.exit(2)
+    else:
+        print("  Pre-flight check: ALL CLEAR (real handle, webhook URLs, and Bearer tokens configured).")
 
 
 if __name__ == "__main__":

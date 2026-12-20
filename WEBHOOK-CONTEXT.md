@@ -34,6 +34,7 @@
 - **Routine `$0` `x-redo` / `redo` exchanges are ignored** on `order_heavy_discount`, `order_replacement_reship_collision` and `order_wrong_fulfillment_location`. `Shop Location` is normal for `x-redo`.
 - **`stock_low_warning` is one-shot:** notify only when a variant crosses from `> 5` down to `<= 5` (compare `inventory_quantity_prior` with `inventory_quantity`). Later moves inside 1–5 stay quiet.
 - **`order_unfulfilled_past_48h` stays silent when the `orders` list is empty.**
+- **`fulfillment_missing_tracking` only fires after the 48-hour Wait + re-check** (since 20 Dec 2026). Blank tracking right when a `Future Warehouse China` fulfillment is created is normal for Future Global and is not alerted. `x-redo` Checkout+ auto-fulfillments on `Shop Location` with empty tracking are filtered silently inside `shopify-delivery-problem-ping`. See Section 5.
 - **Payloads with no `hook` key:** 4 kit flows send no `hook` field. Work out which flow fired from the payload:
   - Order payload (`order_id`, `address_check`, `phone`, `items`, `fulfillment_orders`): `address_check` = `WARNING`/`ERROR` means **(TEST) Order - Bad Shipping Address**; empty/missing `phone` means **(TEST) Order - Missing Phone Number**. These three flows send an **identical** body, so if neither applies, the alert is most likely **(TEST) Order - High Fraud Risk**. Check the order's risk recommendation in Shopify (read-only) to confirm. If the address is fine, a phone is present and risk is low, it's the older **New Order Hook** ping for a normal paid order.
   - Delivery payload (`status`, `message`, `happened_at`, `order_name`, `tracking`) with `status` = `DELAYED`: **(TEST) Delivery - Carrier Delayed**.
@@ -177,8 +178,8 @@
 - **Why it matters:** Only part of the order shipped. The customer may think items are missing, so a proactive note that the rest is coming separately prevents a ticket. Also check the remaining items aren't stuck.
 - **Next owner:** Customer Support (Team), with Supply (Team) if the rest is stuck.
 
-**33. `hook`: `fulfillment_missing_tracking`. Flow: `(TEST) Fulfillment - Missing Tracking Number`.** Trigger: Fulfillment created. Condition: shipped with no tracking number.
-- **Why it matters:** The customer gets a shipping email with a blank tracking link and can't follow the parcel, which leads to "my tracking is blank" tickets. It can also hide a fulfillment that never really left.
+**33. `hook`: `fulfillment_missing_tracking`. Flow: `Missing Tracking Number - 48h Wait + Re-check`** (renamed on 20 Dec 2026 from `(TEST) Fulfillment - Missing Tracking Number`; custom change, see Section 5). Trigger: Fulfillment created. Chain: `Fulfillment created` → `Wait for 2 days` (48 hours) → Condition `Tracking info number is not empty and exists.` → **False** branch → `Send HTTP request` to **Delivery & Fulfillment Hook** (unchanged). So it only alerts when tracking is **still** missing 48 hours after the fulfillment was created.
+- **Why it matters:** A fulfillment that still has no tracking number after 48 hours has missed Future Global's normal backfill window (max observed 40.3h), so it is likely stuck or never really left. Normal Future Global fulfillments start blank and get local carrier tracking later, so blank tracking at creation is not an issue on its own.
 - **Next owner:** Supply (Team).
 
 ### 3d. Fulfillment Hold Hook (`shopify-order-on-hold-ping`): 1 active
@@ -199,3 +200,21 @@
 | `(TEST) Return - Native Shopify Return Requested` | `return_native_shopify_requested` | Again Tmrw uses Redo; native Shopify returns are unused. |
 
 If any of these four ever sends an alert, mention that the flow was meant to stay OFF rather than treating it as a normal issue.
+
+---
+
+## 5. Custom Change: Missing Tracking Number Now Waits 48 Hours Before Re-checking (20 Dec 2026)
+
+- **Workflow updated (20 Dec 2026):** Renamed from `(TEST) Fulfillment - Missing Tracking Number` to **`Missing Tracking Number - 48h Wait + Re-check`** on `again tmrw` (`againtmrw.com`, `0j73kz-uh.myshopify.com`). Status: **Active**.
+- **New Flow chain:** `Fulfillment created` → `Wait for 2 days` (48 hours) → Condition `Tracking info number is not empty and exists.` → **False** branch → `Send HTTP request` to **Delivery & Fulfillment Hook** (unchanged).
+- **Unique circumstances that required this custom change:**
+  - **Future Global 3PL two-step fulfillment:** `Future Warehouse China` (Future Global) marks orders fulfilled in Shopify immediately with empty `trackingInfo: []` while the parcel ships from Shanghai to the destination country. It backfills the local destination-country carrier tracking number later, and sends the customer the shipping update email in that same minute (no blank-tracking email goes out initially).
+  - **271-order audit (15 Nov – 20 Dec 2026):** 264 of 267 tracked `Future Warehouse China` fulfillments started with blank tracking, and 100% received local carrier tracking within 40.3 hours.
+    - AU / AusPost (224 orders): median 0.9h, max 40.3h.
+    - UK / Royal Mail (13 orders): median 0.6h, max 1.5h.
+    - US / GOFO, SwiftX, USPS (28 orders): median 10.3h, typically 8–11 PM Bangkok, max 28.7h.
+    - NZ / Aramex NZ: 6.7–26.3h.
+  - **Published 3PL SLA:** https://futurefulfilment.com/global does not publish per-country tracking attachment windows, only its Shanghai dispatch window: "Orders leave our Shanghai facility within 24 - 48 hours, land in the destination country, clear customs, and are delivered by one of our trusted local courier partners."
+  - **Why 48 hours (2 days):** Firing straight on `Fulfillment created` with no wait produced ~99% false positives on normal Future Global fulfillments. A 48-hour Wait + re-check lines up with both the published 24–48h dispatch SLA and the real order data (max observed 40.3h), so only genuine stuck / missing-tracking cases raise an alert.
+  - **Companion `x-redo` / `Shop Location` filter:** `x-redo` Checkout+ return protection also auto-fulfills on `Shop Location` with empty `trackingInfo: []`. That noise is filtered silently inside **Delivery & Fulfillment Hook** (`shopify-delivery-problem-ping`).
+- **Note:** The kit file `flows/test-fulfillment-missing-tracking-number.flow` is still the original template (no Wait step). The 48-hour Wait + re-check was added by hand in the Shopify Flow editor on `again tmrw`.

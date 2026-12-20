@@ -133,7 +133,7 @@ You don't have to dump all 38 webhooks into one noisy channel. Split them cleanl
 | `(TEST) Fulfillment - Hold Placed` | `flows/test-fulfillment-hold-placed.flow` | Fulfillment order placed on hold (with hold reasons & notes). Stops orders sitting silently on hold for weeks. | **ON** if you don't already have a live Hold Hook. |
 | `(TEST) Fulfillment - 3PL Request Rejected` | `flows/test-fulfillment-3pl-request-rejected.flow` | 3PL / fulfillment service rejects a fulfillment request. Instant visibility when a warehouse refuses an order. | **ON** for every store using a Shopify-integrated 3PL. **OFF** for in-house packing. |
 | `(TEST) Fulfillment - Partial Shipment` | `flows/test-fulfillment-partial-shipment.flow` | Fulfillment created while order is `PARTIALLY_FULFILLED`. Lets CS proactively notify the customer that Box 2 is coming separately. | **ON** if partial shipments happen and confuse customers. |
-| `(TEST) Fulfillment - Missing Tracking Number` | `flows/test-fulfillment-missing-tracking-number.flow` | Fulfillment marked shipped with no tracking number. Stops *"my tracking link is blank"* tickets. | **ON** for almost every store (exclude digital/pickup orders if needed). |
+| `(TEST) Fulfillment - Missing Tracking Number` | `flows/test-fulfillment-missing-tracking-number.flow` | Fulfillment marked shipped with no tracking number. Stops *"my tracking link is blank"* tickets. Checks right when the fulfillment is created; if your 3PL backfills tracking later, add a Wait step (see the Again Tmrw note below). | **ON** for almost every store (exclude digital/pickup orders if needed). |
 | `(TEST) Delivery - Attempted or Failed` | `flows/test-delivery-attempted-or-failed.flow` | Carrier posts `ATTEMPTED_DELIVERY` or `FAILURE`. Proactive CS outreach saves the parcel from returning to sender. | **ON** (or use alongside a unified Delivery Issue Hook). |
 | `(TEST) Delivery - Ready For Pickup` | `flows/test-delivery-ready-for-pickup.flow` | Carrier posts `READY_FOR_PICKUP`. Friendly nudge before the post office sends it back after 7–10 days. | **ON** if RTS-from-post-office is a real cost for you. |
 | `(TEST) Delivery - Carrier Delayed` | `flows/test-delivery-carrier-delayed.flow` | Carrier posts `DELAYED`. Lets CS get ahead of WISMO emails during peak season or weather delays. | **ON** (route to daily digest during BFCM/peak). |
@@ -152,3 +152,23 @@ You don't have to dump all 38 webhooks into one noisy channel. Split them cleanl
 3. **Review & flip switches one by one:** Open each workflow you chose in Step 2, double-check the condition + webhook URL, and hit **Turn on workflow**.
 
 Want to build brand-new custom workflows from scratch or understand every Shopify Flow schema quirk we ran into? Open **`HOW-TO-BUILD-FLOWS.md`** next.
+
+---
+
+## Again Tmrw Store-Specific Custom Change: Missing Tracking Number Now Waits 48 Hours (20 Dec 2026)
+
+The kit above is the generic starter pack. On the original store, `again tmrw` (`againtmrw.com`, `0j73kz-uh.myshopify.com`), one workflow was changed by hand in Shopify Flow after import. Keep this in mind before re-importing or rebuilding it.
+
+- **Workflow updated (20 Dec 2026):** Renamed from `(TEST) Fulfillment - Missing Tracking Number` to **`Missing Tracking Number - 48h Wait + Re-check`**. Status: **Active**.
+- **New Flow chain:** `Fulfillment created` → `Wait for 2 days` (48 hours) → Condition `Tracking info number is not empty and exists.` → **False** branch → `Send HTTP request` to **Delivery & Fulfillment Hook** (unchanged).
+- **Unique circumstances that required this custom change:**
+- **Future Global 3PL two-step fulfillment:** `Future Warehouse China` (Future Global) marks orders fulfilled in Shopify immediately with empty `trackingInfo: []` while the parcel ships from Shanghai to the destination country. It backfills the local destination-country carrier tracking number later, and sends the customer the shipping update email in that same minute (no blank-tracking email goes out initially).
+- **271-order audit (15 Nov – 20 Dec 2026):** 264 of 267 tracked `Future Warehouse China` fulfillments started with blank tracking, and 100% received local carrier tracking within 40.3 hours.
+  - AU / AusPost (224 orders): median 0.9h, max 40.3h.
+  - UK / Royal Mail (13 orders): median 0.6h, max 1.5h.
+  - US / GOFO, SwiftX, USPS (28 orders): median 10.3h, typically 8–11 PM Bangkok, max 28.7h.
+  - NZ / Aramex NZ: 6.7–26.3h.
+- **Published 3PL SLA:** https://futurefulfilment.com/global does not publish per-country tracking attachment windows, only its Shanghai dispatch window: "Orders leave our Shanghai facility within 24 - 48 hours, land in the destination country, clear customs, and are delivered by one of our trusted local courier partners."
+- **Why 48 hours (2 days):** Firing straight on `Fulfillment created` with no wait produced ~99% false positives on normal Future Global fulfillments. A 48-hour Wait + re-check lines up with both the published 24–48h dispatch SLA and the real order data (max observed 40.3h), so only genuine stuck / missing-tracking cases raise an alert.
+- **Companion `x-redo` / `Shop Location` filter:** `x-redo` Checkout+ return protection also auto-fulfills on `Shop Location` with empty `trackingInfo: []`. That noise is filtered silently inside **Delivery & Fulfillment Hook** (`shopify-delivery-problem-ping`).
+- **Note:** `flows/test-fulfillment-missing-tracking-number.flow` in this kit is still the original template (no Wait step). The 48-hour Wait + re-check lives only in the live workflow in Shopify Flow on `again tmrw`. Full alert context: [`WEBHOOK-CONTEXT.md`](WEBHOOK-CONTEXT.md), Section 5.

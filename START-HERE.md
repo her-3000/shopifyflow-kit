@@ -7,10 +7,11 @@
 ---
 
 ### What's in this folder? (The 5-line version)
+- **Built for [Shopify Flow](https://apps.shopify.com/flow)** (Shopify's free official automation app under **Shopify Admin → Apps → Flow**).
 - **38 standalone, single-purpose Shopify Flow safety switches** (bad addresses, missing street numbers, PO Boxes, email typos, $0 price typos, negative oversells, 3PL rejections, unfulfilled SLA alerts, chargebacks, and more).
 - **Zero tokens spent when things go normally** — Shopify Flow watches your store for free and only pings your bot/team when an actual exception happens.
 - **Zero risk to import** — every workflow is prefixed with `(TEST)` and imports as **Inactive (Draft)**, so nothing fires until you intentionally flip it ON.
-- **100% stack-agnostic & secret-free** — works with any 3PL or in-house warehouse, any returns app, any country/currency, and any alert channel (Grok Bot, Slack, Teams, Gorgias, Zendesk, etc.).
+- **100% stack-agnostic & secret-free** — works with any 3PL or in-house warehouse, any returns app, any country/currency, and any alert channel (Grok Bot, Slack, Teams, Gorgias, Zendesk, etc.). Real webhook Bearer tokens stay in `.gitignore`'d local config files (`store-config.json`, `ready-to-import/`) and are never committed to GitHub.
 
 ---
 
@@ -20,10 +21,10 @@ If you are Grok Bot (or an AI assistant) reading this for a store owner, follow 
 
 ### Phase 1 — Silent Capability & Stack Check (Don't Ask What You Can See!)
 Before asking the owner a single question, quietly check what's already connected:
-1. **Shopify connector available?** If yes, run one read-only GraphQL query to pull the store's real name, currency, primary domain, timezone, and Shopify Locations:
+1. **Shopify connector available?** If yes, run one read-only GraphQL query to pull the store's real name, `myshopifyDomain` (for `store_handle` / `shopify_flow_app_url`), currency, primary domain, timezone, and Shopify Locations:
    ```graphql
    {
-     shop { name currencyCode primaryDomain { url } ianaTimezone }
+     shop { name myshopifyDomain currencyCode primaryDomain { url } ianaTimezone }
      locations(first: 20) { edges { node { id name isActive fulfillsOnlineOrders } } }
    }
    ```
@@ -43,7 +44,7 @@ Share what you already found in Phase 1 (so they know you did your homework!), t
 
 ### Phase 3 — Generate Tailored `.flow` Files (`customize_kit.py`)
 1. Copy `store-config.example.json` → `store-config.json` (already in `.gitignore` — **never commit or share** `store-config.json` or `ready-to-import/`!).
-2. Fill in the owner's locations, country code, timezone, thresholds, and webhook URLs + Bearer tokens.
+2. Fill in the owner's `store_handle` / `shopify_flow_app_url` (e.g. `https://admin.shopify.com/store/<handle>/apps/flow`), locations, country code, timezone, thresholds, and webhook URLs + Bearer tokens. `customize_kit.py` injects `store`, `store_handle`, `shopify_admin_url`, and `shopify_flow_app_url` into every generated webhook payload automatically so alerts always carry store & admin link context.
 3. Run the zero-dependency generator:
    ```bash
    python3 customize_kit.py --config store-config.json --out ready-to-import
@@ -52,7 +53,8 @@ Share what you already found in Phase 1 (so they know you did your homework!), t
 4. Confirm `customize_kit.py` reports **valid SHA-256 checksums** for every generated file.
 
 ### Phase 4 — Import Safely (All Inactive Drafts)
-- **Track A (Browser Automation):** Open `https://admin.shopify.com/store/<handle>/apps/flow`, click **Import**, and upload each file from `ready-to-import/` steadily (2–4s pause between imports). **NEVER turn any workflow ON automatically.**
+- **Prerequisite:** Make sure the free **[Shopify Flow](https://apps.shopify.com/flow)** app is installed on the store.
+- **Track A (Browser Automation):** Open the store's `shopify_flow_app_url` (`https://admin.shopify.com/store/<handle>/apps/flow`), click **Import**, and upload each file from `ready-to-import/` steadily (2–4s pause between imports). **NEVER turn any workflow ON automatically.**
 - **Track B (Manual Click-by-Click — takes ~2 minutes for Top 10):**
   1. Open **Shopify Admin → Apps → Flow**.
   2. Click **Import** (top right).

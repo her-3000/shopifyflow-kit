@@ -41,6 +41,61 @@ CHANNEL_TO_BUCKET = {
     "holds": "holds",
 }
 
+PLACEHOLDER_STORE_NAMES = {"", "My Shopify Store"}
+PLACEHOLDER_HANDLES = {"", "my-store-handle"}
+PLACEHOLDER_FLOW_URLS = {"", "https://admin.shopify.com/store/my-store-handle/apps/flow"}
+
+
+def resolve_store_context(cfg):
+    store_name = str(cfg.get("store_name") or "").strip()
+    store_handle = str(cfg.get("store_handle") or "").strip()
+    flow_app_url = str(cfg.get("shopify_flow_app_url") or "").strip()
+
+    if store_name in PLACEHOLDER_STORE_NAMES:
+        store_name = ""
+    if store_handle in PLACEHOLDER_HANDLES:
+        store_handle = ""
+    if flow_app_url in PLACEHOLDER_FLOW_URLS:
+        flow_app_url = ""
+
+    if not store_handle and flow_app_url:
+        m = re.search(r"admin\.shopify\.com/store/([^/?#]+)", flow_app_url)
+        if m and m.group(1) not in PLACEHOLDER_HANDLES:
+            store_handle = m.group(1)
+
+    if store_handle and not flow_app_url:
+        flow_app_url = f"https://admin.shopify.com/store/{store_handle}/apps/flow"
+
+    admin_url = f"https://admin.shopify.com/store/{store_handle}" if store_handle else ""
+
+    ctx = {}
+    if store_name:
+        ctx["store"] = store_name
+    if store_handle:
+        ctx["store_handle"] = store_handle
+    if admin_url:
+        ctx["shopify_admin_url"] = admin_url
+    if flow_app_url:
+        ctx["shopify_flow_app_url"] = flow_app_url
+    return ctx
+
+
+def inject_store_context(body_str, store_ctx):
+    if not store_ctx:
+        return body_str
+    stripped = body_str.rstrip()
+    if not (stripped.lstrip().startswith("{") and stripped.endswith("}")):
+        return body_str
+    additions = []
+    for key, val in store_ctx.items():
+        if f'"{key}"' not in stripped:
+            additions.append(f"{json.dumps(key)}: {json.dumps(val)}")
+    if not additions:
+        return body_str
+    inner = stripped[:-1].rstrip()
+    sep = "" if inner.endswith("{") else ", "
+    return f"{inner}{sep}{', '.join(additions)}}}"
+
 
 def walk_condition_literals(node, fn):
     if not isinstance(node, dict):
@@ -133,6 +188,7 @@ def customize_doc(filename, doc, cfg, webhook_channel):
     wh = webhooks.get(bucket_name) or webhooks.get("orders") or {}
     wh_url = wh.get("url")
     wh_tok = wh.get("bearer_token", "REPLACE_WITH_WEBHOOK_SECRET")
+    store_ctx = resolve_store_context(cfg)
 
     for step in root.get("steps", []):
         tid = step.get("task_id", "")
@@ -188,8 +244,10 @@ def customize_doc(filename, doc, cfg, webhook_channel):
                     f["value"] = wh_url
                 elif cid == "headers":
                     f["value"] = f["value"].replace("REPLACE_WITH_WEBHOOK_SECRET", wh_tok)
-                elif cid == "body" and "Future Warehouse China" in f["value"]:
-                    f["value"] = f["value"].replace("Future Warehouse China", primary_3pl)
+                elif cid == "body":
+                    if "Future Warehouse China" in f["value"]:
+                        f["value"] = f["value"].replace("Future Warehouse China", primary_3pl)
+                    f["value"] = inject_store_context(f["value"], store_ctx)
 
     if filename == "test-order-high-value-500-plus.flow" and hv != "500":
         root["workflow_name"] = root["workflow_name"].replace("$500+", f"${hv}+")

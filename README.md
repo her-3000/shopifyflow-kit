@@ -4,7 +4,7 @@
 
 Hey — welcome. Grab a coffee, this is way simpler than it looks.
 
-This folder is a complete, plug-and-play library of **38 single-purpose Shopify Flow workflows**. Every single one is designed to sit quietly inside Shopify Flow as an **Inactive `(TEST)` draft** until you decide you want it. Nothing fires by accident, nothing is bundled together, and you don't need to use the same apps, 3PL, country, or helpdesk as the store this was originally built on.
+This folder is a complete, plug-and-play library of **38 single-purpose [Shopify Flow](https://apps.shopify.com/flow) workflows**. Every single one is designed to sit quietly inside Shopify Flow (**Shopify Admin → Apps → Flow**) as an **Inactive `(TEST)` draft** until you decide you want it. Nothing fires by accident, nothing is bundled together, and you don't need to use the same apps, 3PL, country, or helpdesk as the store this was originally built on.
 
 ---
 
@@ -32,7 +32,7 @@ If you're handing this folder to **Grok Bot** (or another AI) to deploy on a bra
 If Grok Bot has Shopify access, run a quick read-only check first so you don't ask lazy questions you could answer yourself:
 ```graphql
 {
-  shop { name currencyCode primaryDomain { url } ianaTimezone }
+  shop { name myshopifyDomain currencyCode primaryDomain { url } ianaTimezone }
   locations(first: 20) { edges { node { id name isActive fulfillsOnlineOrders } } }
 }
 ```
@@ -143,12 +143,13 @@ You don't have to dump all 38 webhooks into one noisy channel. Split them cleanl
 
 ## Quick Plug-and-Play Setup Steps
 
-1. **Customize for the target store** (Grok Bot can do this in 5 seconds using `manifest.json` and the Python snippet in `HOW-TO-BUILD-FLOWS.md`):
-   - Replace `REPLACE_WITH_WEBHOOK_SECRET` with the store's real Bearer token (keep it local — never commit it!).
+1. **Customize for the target store** (copy `store-config.example.json` → `store-config.json`, which is `.gitignore`'d, then run `python3 customize_kit.py --config store-config.json --out ready-to-import`):
+   - Set `store_handle` / `shopify_flow_app_url` (e.g. `https://admin.shopify.com/store/<handle>/apps/flow`) so every generated webhook payload includes the store handle, Shopify Admin base URL, and Flow app URL for instant context.
+   - Replace `REPLACE_WITH_WEBHOOK_SECRET` with the store's real Bearer token inside `store-config.json` (stays local via `.gitignore` — never committed to GitHub!).
    - Point each workflow's `url` to the right webhook endpoint (Orders/CS vs Ops/Warehouse vs Merch/Marketing).
    - Swap location names (`Future Warehouse China`, `Digital Redo`), country code (`AU`), timezone (`Australia/Melbourne`), and thresholds (`48 hours`, `500`, `200`, `100`, `5`).
-   - Recompute the 64-char SHA-256 prefix on each modified `.flow` file.
-2. **Import into Shopify Flow:** Open **Shopify Admin → Apps → Flow → Import** and upload the `.flow` files. Every single one lands safely as **Inactive (Draft)**.
+   - `customize_kit.py` automatically recomputes the 64-char SHA-256 prefix on each modified `.flow` file in `ready-to-import/`.
+2. **Import into [Shopify Flow](https://apps.shopify.com/flow):** Install Shopify Flow if needed, open **Shopify Admin → Apps → Flow → Import** (or your `shopify_flow_app_url`), and upload the `.flow` files from `ready-to-import/`. Every single one lands safely as **Inactive (Draft)**.
 3. **Review & flip switches one by one:** Open each workflow you chose in Step 2, double-check the condition + webhook URL, and hit **Turn on workflow**.
 
 Want to build brand-new custom workflows from scratch or understand every Shopify Flow schema quirk we ran into? Open **`HOW-TO-BUILD-FLOWS.md`** next.

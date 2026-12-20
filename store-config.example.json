@@ -1,5 +1,7 @@
 {
   "store_name": "My Shopify Store",
+  "store_handle": "my-store-handle",
+  "shopify_flow_app_url": "https://admin.shopify.com/store/my-store-handle/apps/flow",
   "workflow_prefix": "(TEST) ",
   "primary_3pl_location": "Main Warehouse",
   "allowed_digital_locations": [

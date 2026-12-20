@@ -51,10 +51,10 @@
       "x-redo"
     ],
     "webhooks": {
-      "orders_returns_disputes": "https://api2.cursor.sh/automations/webhook/b6888e33-408b-5435-a3d0-e8c69e64132c",
-      "products_and_stock": "https://api2.cursor.sh/automations/webhook/6aba5767-ac48-5949-b84a-21ec7244ea57",
-      "delivery_and_3pl": "https://api2.cursor.sh/automations/webhook/f87a26cc-1b5b-577e-89ca-dffa8974c969",
-      "holds": "https://api2.cursor.sh/automations/webhook/020ef7a5-57b0-5f9f-aa21-bb48661deebf"
+      "orders_returns_disputes": "https://your-webhook-endpoint.example/orders",
+      "products_and_stock": "https://your-webhook-endpoint.example/inventory-and-products",
+      "delivery_and_3pl": "https://your-webhook-endpoint.example/fulfillment-and-delivery",
+      "holds": "https://your-webhook-endpoint.example/holds"
     }
   },
   "workflows": [
@@ -789,8 +789,12 @@
     }
   ],
   "package_layout": {
+    "agents_playbook": "AGENTS.md",
+    "chrome_setup": "CHROME-SETUP.md",
+    "start_here": "START-HERE.md",
     "readme": "README.md",
     "engineering_playbook": "HOW-TO-BUILD-FLOWS.md",
+    "webhook_context_example": "WEBHOOK-CONTEXT.md",
     "manifest": "manifest.json",
     "flows_dir": "flows/"
   }

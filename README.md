@@ -1,14 +1,16 @@
-> **New here?** Open **[`START-HERE.md`](START-HERE.md)** first for the 60-second launchpad & one-line Grok Bot setup prompt.
+> **New here?** Open **[`START-HERE.md`](START-HERE.md)** for the 60-second launchpad. **AI / Grok Bot?** Start with **[`AGENTS.md`](AGENTS.md)** and **[`CHROME-SETUP.md`](CHROME-SETUP.md)**.
 
 # Shopify Flow Exception Kit — Plug-and-Play Starter Pack (38 `(TEST)` Switches)
 
 Hey — welcome. Grab a coffee, this is way simpler than it looks.
 
-This folder is a complete, plug-and-play library of **38 single-purpose Shopify Flow workflows**. Every single one is designed to sit quietly inside Shopify Flow as an **Inactive `(TEST)` draft** until you decide you want it. Nothing fires by accident, nothing is bundled together, and you don't need to use the same apps, 3PL, country, or helpdesk as the store this was originally built on.
+This repo is a portable, Minority-Report-style early-warning package of **38 single-purpose [Shopify Flow](https://apps.shopify.com/flow) workflows** you can copy across any of your Shopify stores. Every single one imports cleanly into Shopify Flow (**Shopify Admin → Apps → Flow**) as an **Inactive `(TEST)` draft** until you decide you want it. Nothing fires by accident, every check is its own independent switch so you can turn 1 or 2 on/off at a time without breaking anything else, and nothing is locked to a specific 3PL, country, returns app, or helpdesk.
+
+> **Plan note:** Shopify Flow itself is free, and the `Send HTTP request` webhook action requires **Shopify Grow, Advanced, or Plus**.
 
 ---
 
-## What This Is & Why We Built It ("The Zero-Token Nervous System")
+## What This Is & Why We Built It ("Minority Report / Zero-Token Nervous System")
 
 Most store ops teams only find out something broke **5 days after checkout**, when a frustrated customer emails support asking where their parcel is — or when an oversold SKU silently burns ad spend all weekend.
 
@@ -16,23 +18,23 @@ The usual fix people try is having an AI bot poll Shopify every 10 minutes askin
 
 **This kit flips that completely:**
 - **Shopify Flow sits quietly inside Shopify for free**, watching every order, fulfillment, delivery event, product edit, inventory change, refund, dispute, and return in real time.
-- **Zero tokens are spent when things go normally.**
-- The second an actual exception happens (missing street number, PO Box on a courier that bounces them, $0 price typo, negative oversell, 3PL rejecting an order, product drafted while ads are still running), Shopify Flow fires a tiny webhook **2 minutes after it happens** and wakes up Grok Bot (or Slack / Teams / your helpdesk) with the exact context to fix it *before* it turns into a support ticket.
+- **Zero tokens are spent when things go normally.** These webhooks are strictly conditional — they do not fire on normal orders.
+- The second an actual exception happens (missing street number, PO Box on a courier that bounces them, $0 price typo, negative oversell, 3PL rejecting an order, product drafted while ads are still running), Shopify Flow fires a tiny webhook **minutes after it happens** and wakes up Grok Bot (or Slack / Teams / your helpdesk) with the exact context to stop the problem *before* it turns into a support ticket.
 - **One switch per problem (KISS):** Instead of one giant tangled mega-workflow where turning it off breaks 10 other things, every single check is its own standalone `(TEST) <Area> - <Exact Issue>` workflow. Flip any switch ON or OFF in one click.
 
-> **Security:** Every `.flow` file in `flows/` has its `Authorization` header scrubbed to `Bearer REPLACE_WITH_WEBHOOK_SECRET`. Zero real tokens live in this folder — safe to copy, share, or drop into any store.
+> **Security:** Every `.flow` file in `flows/` uses placeholder webhook URLs and `Bearer REPLACE_WITH_WEBHOOK_SECRET`. Zero real tokens or live store webhook IDs live in this repo — safe to copy between your own stores or share publicly.
 
 ---
 
 ## How Grok Bot Should Set This Up (Just Have a Chill Conversation)
 
-If you're handing this folder to **Grok Bot** (or another AI) to deploy on a brand-new Shopify store, **don't assume anything about the new store's stack.** Do *not* assume they use Future Global, Redo, Gorgias, Lark, AusPost, or ship from Australia.
+If you're handing this repo to **Grok Bot** (or another AI) to deploy on one of your Shopify stores, tell it to read **`AGENTS.md`** and **`CHROME-SETUP.md`** first. **Don't assume anything about the target store's stack** — and if you manage 4–5 Shopify stores, make sure Grok Bot uses the **Chrome computer-use extension** (not its Linux container browser) and **double-checks that Chrome is on the exact target store URL** before importing or editing a single workflow.
 
 ### Before asking a single question, look up what you can automatically
 If Grok Bot has Shopify access, run a quick read-only check first so you don't ask lazy questions you could answer yourself:
 ```graphql
 {
-  shop { name currencyCode primaryDomain { url } ianaTimezone }
+  shop { name myshopifyDomain currencyCode primaryDomain { url } ianaTimezone }
   locations(first: 20) { edges { node { id name isActive fulfillsOnlineOrders } } }
 }
 ```
@@ -143,13 +145,14 @@ You don't have to dump all 38 webhooks into one noisy channel. Split them cleanl
 
 ## Quick Plug-and-Play Setup Steps
 
-1. **Customize for the target store** (Grok Bot can do this in 5 seconds using `manifest.json` and the Python snippet in `HOW-TO-BUILD-FLOWS.md`):
-   - Replace `REPLACE_WITH_WEBHOOK_SECRET` with the store's real Bearer token (keep it local — never commit it!).
+1. **Customize for the target store** (copy `store-config.example.json` → `store-config.json`, which is `.gitignore`'d, then run `python3 customize_kit.py --config store-config.json --out ready-to-import`):
+   - Set `store_handle` / `shopify_flow_app_url` (e.g. `https://admin.shopify.com/store/<handle>/apps/flow`) so every generated webhook payload includes the store handle, Shopify Admin base URL, and Flow app URL for instant context.
+   - Replace `REPLACE_WITH_WEBHOOK_SECRET` with the store's real Bearer token inside `store-config.json` (stays local via `.gitignore` — never committed to GitHub!).
    - Point each workflow's `url` to the right webhook endpoint (Orders/CS vs Ops/Warehouse vs Merch/Marketing).
    - Swap location names (`Future Warehouse China`, `Digital Redo`), country code (`AU`), timezone (`Australia/Melbourne`), and thresholds (`48 hours`, `500`, `200`, `100`, `5`).
-   - Recompute the 64-char SHA-256 prefix on each modified `.flow` file.
-2. **Import into Shopify Flow:** Open **Shopify Admin → Apps → Flow → Import** and upload the `.flow` files. Every single one lands safely as **Inactive (Draft)**.
-3. **Review & flip switches one by one:** Open each workflow you chose in Step 2, double-check the condition + webhook URL, and hit **Turn on workflow**.
+   - `customize_kit.py` automatically recomputes the 64-char SHA-256 prefix on each modified `.flow` file in `ready-to-import/`.
+2. **Import into [Shopify Flow](https://apps.shopify.com/flow):** Install Shopify Flow if needed, open **Shopify Admin → Apps → Flow → Import** (or your exact `shopify_flow_app_url` via the **Chrome computer-use extension** — see [`CHROME-SETUP.md`](CHROME-SETUP.md) for pop-ups & multi-store verification), and upload the `.flow` files from `ready-to-import/`. Every single one lands safely as **Inactive (Draft)**.
+3. **Double-check & flip switches one by one:** Check the imported list against `ready-to-import/install-checklist.json`, open each workflow you chose in Step 2 to confirm the condition + webhook URL, run 1 test ping, and hit **Turn on workflow**.
 
 Want to build brand-new custom workflows from scratch or understand every Shopify Flow schema quirk we ran into? Open **`HOW-TO-BUILD-FLOWS.md`** next.
 
